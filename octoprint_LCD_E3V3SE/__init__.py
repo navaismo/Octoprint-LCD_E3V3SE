@@ -779,19 +779,30 @@ class LCD_E3V3SEPlugin(
 
 
 __plugin_pythoncompat__ = ">=3,<4"
-__plugin_version__ = "0.1.1"
+__plugin_version__ = "0.1.2"
 
 
 def __plugin_load__():
-    global __plugin_implementation__
-    __plugin_name__ = "LCD_E3V3SE"
+    global __plugin_implementation__, __plugin_hooks__
+
     __plugin_implementation__ = LCD_E3V3SEPlugin()
 
-    global __plugin_hooks__
     __plugin_hooks__ = {
-        "octoprint.comm.protocol.scripts": __plugin_implementation__.gcode_script_hook,
-        "octoprint.filemanager.preprocessor": __plugin_implementation__.file_preprocessor,
-        "octoprint.comm.protocol.gcode.queuing": __plugin_implementation__.gcode_sending_handler,
-        "octoprint.comm.protocol.gcode.received": __plugin_implementation__.gcode_received_handler,
-        "octoprint.comm.protocol.gcode.sent": __plugin_implementation__.gcode_sent_handler,
+        "octoprint.comm.protocol.scripts":
+            __plugin_implementation__.gcode_script_hook,
+
+        "octoprint.filemanager.preprocessor":
+            __plugin_implementation__.file_preprocessor,
+
+        "octoprint.comm.protocol.gcode.queuing":
+            __plugin_implementation__.gcode_sending_handler,
+
+        "octoprint.comm.protocol.gcode.received":
+            __plugin_implementation__.gcode_received_handler,
+
+        "octoprint.comm.protocol.gcode.sent":
+            __plugin_implementation__.gcode_sent_handler,
+
+        "octoprint.plugin.softwareupdate.check_config":
+            __plugin_implementation__.get_update_information,
     }
