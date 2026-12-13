@@ -29,7 +29,11 @@ class BrowserError(Exception):
 
 
 def parse_request(line):
-    if not line.startswith(PREFIX) or len(line) > 80:
+    if not line.startswith(PREFIX):
+        return None
+    # The received hook sees the raw readline() result, including CR/LF.
+    line = line.rstrip("\r\n")
+    if len(line) > 80:
         return None
     fields = line[len(PREFIX):].split(" ")
     kind = fields[0]

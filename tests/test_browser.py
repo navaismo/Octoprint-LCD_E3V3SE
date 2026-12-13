@@ -118,7 +118,7 @@ class BrowserTests(unittest.TestCase):
         fields = (req, token, *args) if kind != "Q" else (req, 1)
         line = "M9000 browser " + kind + " " + " ".join("{:08X}".format(v) for v in fields)
         start = len(self.commands_seen)
-        self.plugin.gcode_received_handler(None, line)
+        self.plugin.gcode_received_handler(None, line + "\r\n")
         self.plugin._browser.requests.join()
         return req, self.commands_seen[start:]
 
@@ -137,8 +137,10 @@ class BrowserTests(unittest.TestCase):
         return request, response
 
     def test_strict_request_parser(self):
-        self.assertEqual(parse_request("M9000 browser L 00000002 AABBCCDD 00000000 00000005"),
-                         ("L", 2, 0xAABBCCDD, 0, 5))
+        request = "M9000 browser L 00000002 AABBCCDD 00000000 00000005"
+        for ending in ("", "\n", "\r\n"):
+            self.assertEqual(parse_request(request + ending), ("L", 2, 0xAABBCCDD, 0, 5))
+        self.assertIsNone(parse_request(request + " \r\n"))
         for line in ("M9000 browser S 00000002 AABBCCDD ../Job.gcode",
                      "M9000 browser S 00000002 AABBCCDD 12345678 extra",
                      "M9000 browser Q 00000000 00000001",
