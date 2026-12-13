@@ -309,12 +309,13 @@ class Browser:
                     lines = stream.read(HEADER_LIMIT).splitlines()
                     encoded = extract_thumbnail(lines, allow_fallback=fallback)
                 if encoded:
-                    pixels = rgb565(self.plugin.decode_base64_image(encoded),
-                                    fit_model=bool(settings.get(["fit_thumbnail_to_area"])))
-                    # Browser v1 is itself proof of a firmware with M9001 v2.
-                    self.draw.received("M9001 CAPS 2 42 240 320")
-                    self.draw.render(card_operations(pixels), sid=request, preview=True)
-                    result = 1
+                    with self.plugin.decode_base64_image(encoded) as image:
+                        pixels = rgb565(image)
+                    if any(pixels):
+                        # Browser v1 is itself proof of a firmware with M9001 v2.
+                        self.draw.received("M9001 CAPS 2 42 240 320")
+                        self.draw.render(card_operations(pixels, border=False), sid=request, preview=True)
+                        result = 1
         except Exception:
             self.plugin._plugin_logger.debug("LCD file preview failed", exc_info=True)
             result = 2

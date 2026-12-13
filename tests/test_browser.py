@@ -88,7 +88,7 @@ class BrowserTests(unittest.TestCase):
                 status, sid, seq + (kind == "D")))
 
     def get(self, keys):
-        return keys == ["enable_gcode_preview"]
+        return keys in (["enable_gcode_preview"], ["enable_thumbnail_fallback"], ["fit_thumbnail_to_area"])
 
     def list_files(self, location, *, path, recursive):
         self.assertEqual(location, "local")
@@ -261,9 +261,9 @@ class BrowserTests(unittest.TestCase):
 
     def test_thumbnail_transfer_uses_existing_m9001_acknowledgements(self):
         stream = io.BytesIO()
-        Image.new("RGB", (96, 96), "orange").save(stream, "PNG")
+        Image.new("RGB", (16, 8), "white").save(stream, "PNG")
         payload = base64.b64encode(stream.getvalue()).decode()
-        self.path.write_text("; thumbnail begin 96x96 {}\n; {}\n; thumbnail end\n".format(
+        self.path.write_text("; thumbnail begin 16x8 {}\n; {}\n; thumbnail end\n".format(
             len(payload), payload))
         preview, _ = self.preview()
         self.assertFalse(any(command.startswith("M9001 ") for command in self.commands_seen))
@@ -271,9 +271,22 @@ class BrowserTests(unittest.TestCase):
         request, commands = self.send("T", preview)
         header = base64.b64decode(commands[0][7:].replace("_", "G"))
         self.assertEqual(header[:6], b"\x02" + request.to_bytes(4, "big") + b"\x02")
+        draw_ops = b"".join(base64.b64decode(cmd[7:].replace("_", "G"))[7:-4]
+                            for cmd in commands if cmd.startswith("M9001 D"))
+        self.assertEqual(draw_ops, bytes((0, 0, 0, 1, 10, 25, 123, 122,
+                                         0, 255, 255, 1, 52, 70, 67, 77)))
         self.assertTrue(commands[-2].startswith("M9001 E"))
         self.assertEqual(commands[-1], "M9000 B T{:08X} 00000001".format(request))
         self.assertFalse(self.jobs)
+
+    def test_blank_thumbnail_leaves_the_native_fallback(self):
+        stream = io.BytesIO()
+        Image.new("RGBA", (96, 96), (255, 0, 0, 0)).save(stream, "PNG")
+        payload = base64.b64encode(stream.getvalue()).decode()
+        self.path.write_text("; thumbnail begin 96x96\n; {}\n; thumbnail end\n".format(payload))
+        preview, _ = self.preview()
+        request, commands = self.send("T", preview)
+        self.assertEqual(commands, ["M9000 B T{:08X} 00000000".format(request)])
 
     def test_failed_thumbnail_keeps_explicit_start_available(self):
         preview, _ = self.preview()

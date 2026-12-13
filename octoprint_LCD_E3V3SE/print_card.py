@@ -81,9 +81,9 @@ def label(text, x, y):
     return merged_rectangles(pixels, width, 7, x, y)
 
 
-def card_operations(pixels=None):
+def card_operations(pixels=None, *, border=True):
     # Only the thumbnail belongs to the host. Keep native progress on the right.
-    ops = [color(0), rect(10, 25, 109, 122)]
+    ops = [color(0), rect(10, 25, 109 if border else 123, 122)]
     if pixels is not None:
         ops.extend(thumbnail_operations(pixels))
     else:
@@ -91,8 +91,9 @@ def card_operations(pixels=None):
         ops.extend(label("MODEL",44,68))
     # Draw the complete border last, below the scrolling title (ending at y=24)
     # and above Tune's clear/scroll area (starting at y=123).
-    ops += [color(GREEN), rect(10,25,109,25), rect(10,122,109,122),
-            rect(10,25,10,122), rect(109,25,109,122)]
+    if border:
+        ops += [color(GREEN), rect(10,25,109,25), rect(10,122,109,122),
+                rect(10,25,10,122), rect(109,25,109,122)]
     return ops
 
 
