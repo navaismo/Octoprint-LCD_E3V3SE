@@ -99,7 +99,7 @@ caches are refreshed once when the file is selected again.
 
 
 
-On Pure Host v2, MAIN Print displays **Upload to Host / and start from there**, with working Back.
+On compatible C13 Pure Host firmware, **Print** opens the [native OctoPrint file browser](docs/lcd-file-browser.md). Select a local G-code file to preview it, then confirm to start it from the LCD. Earlier Pure Host firmware displays the upload-to-host message.
 The print card keeps the filename on top, a green-framed thumbnail on the left,
 the native cube on the right, four metadata rows below, and native controls and
 temperatures at the bottom.
