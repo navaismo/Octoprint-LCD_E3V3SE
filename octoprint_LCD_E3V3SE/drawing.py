@@ -111,7 +111,7 @@ class DrawingClient:
                     raise RuntimeError("Drawing cancelled")
         raise TimeoutError("M9001 did not confirm " + expected)
 
-    def render(self, operations):
+    def render(self, operations, *, sid=None, preview=False):
         if not self.lock.acquire(False):
             raise RuntimeError("Another drawing session is active")
         try:
@@ -126,8 +126,8 @@ class DrawingClient:
                     self.condition.wait(remaining)
                 if self.version != VERSION or self.cancelled:
                     raise RuntimeError("M9001 v2 unavailable")
-                self.sid = secrets.randbelow(0xFFFFFFFF) + 1
-            self._exchange(packet("B", self.sid), "ACK", 0)
+                self.sid = sid if sid is not None else secrets.randbelow(0xFFFFFFFF) + 1
+            self._exchange(packet("B", self.sid, b"\x02" if preview else b""), "ACK", 0)
             seq, checksum = 0, 0
             for data in batches(operations):
                 if seq >= 65535:

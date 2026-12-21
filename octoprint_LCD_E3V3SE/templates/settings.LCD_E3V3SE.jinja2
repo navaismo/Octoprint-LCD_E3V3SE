@@ -220,6 +220,14 @@
         </select>
         <p class="help-block">Applies to the next file selection. Overrides still require a valid firmware handshake.</p>
         <p>Connection status: <span id="e3v3selcd-protocol-status">Not connected</span></p>
+        <label class="checkbox" for="e3v3selcd-enable-lcd-file-browser">
+            <input type="checkbox" id="e3v3selcd-enable-lcd-file-browser"
+                data-bind="checked: settings.plugins.LCD_E3V3SE.enable_lcd_file_browser" />
+            Browse and start OctoPrint files from the printer LCD
+        </label>
+        <p class="help-block">Off by default. Requires C13 Pure OctoPrint or EVA01 firmware built with
+            OCTOPRINT_FILE_BROWSER and Auto Detect or M9001 Draw v2. Disabling closes the browser session;
+            it does not cancel an already started print. SD and C14 browser support are not included.</p>
     </div>
 
     <div class="setting-group">

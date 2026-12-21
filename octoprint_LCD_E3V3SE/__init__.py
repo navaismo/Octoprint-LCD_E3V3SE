@@ -15,6 +15,7 @@ from flask import jsonify
 from octoprint.access.permissions import Permissions
 from .purge import PurgeState
 from .drawing import DrawingClient
+from .browser import Browser
 from .drawing_legacy import LegacyDrawingClient
 from .firmware_caps import FirmwareCapabilities
 from .firmware_commands import FirmwareCommands
@@ -45,6 +46,7 @@ class LCD_E3V3SEPlugin(
         self._connection_generation = 0
         self._caps = FirmwareCapabilities()
         self._active_protocol = None
+        self._browser = Browser(self, self._connection_generation)
         self._new_render_clients()
         self._render_generation = 0
         self._render_attempted = False
@@ -160,12 +162,21 @@ class LCD_E3V3SEPlugin(
         # If your UI does not save, you will always see old stored values.
         return dict(
             enable_gcode_preview=True,       # Send and render G-code thumbnail
+            enable_lcd_file_browser=False,   # Opt-in C13 Pure/EVA native host browser
             enable_thumbnail_fallback=False, # Recover images without standard markers
             fit_thumbnail_to_area=True,     # Trim empty margins and fit the model
             lcd_protocol="auto",            # Auto, validated legacy v1 or CAPS v2
             progress_type="m73_progress",    # Progress based on M73
             enable_purge_filament=False      # Show purge popup on pause
         )
+
+    def on_settings_save(self, data):
+        super().on_settings_save(data)
+        if not self._settings.get_boolean(["enable_lcd_file_browser"]):
+            if not self._browser.pending_start:
+                self._browser.close()
+        elif self._browser.closed:
+            self._browser = Browser(self, self._connection_generation)
 
     def get_template_configs(self):
         # If you use the default settingsViewModel bindings:
@@ -314,6 +325,8 @@ class LCD_E3V3SEPlugin(
         # Never let an old worker decrement the replacement connection's hold.
         with self._connection_lock:
             self._connection_generation += 1
+        self._browser.close()
+        self._browser = Browser(self, self._connection_generation)
         self._caps.reset()
         self._draw.cancel(disconnected=True)
         self._legacy.cancel(disconnected=True)
@@ -450,6 +463,7 @@ class LCD_E3V3SEPlugin(
         with self._metadata_lock:
             self._render_generation += 1
             self._pending_render = None
+        self._browser.wake()
         self._draw.cancel(disconnected=not self._printer.is_operational())
         self._legacy.cancel(disconnected=not self._printer.is_operational())
         self._caps.wake()
@@ -475,9 +489,10 @@ class LCD_E3V3SEPlugin(
             self._reset_connection()
             self._publish_protocol_status()
         elif event in ("Error", "PrintCancelled", "PrintFailed"):
+            self._browser.print_failed()
             self._stop_pause_gate()
         elif event == "FileSelected":
-            if payload.get("origin") == "sdcard":
+            if payload.get("origin") in ("sdcard", "printer") or self._browser.session:
                 return
             name, path = payload.get("name"), payload.get("path")
             if (not self._draw.cancelled and name == self.file_name and path == self.file_path
@@ -492,6 +507,7 @@ class LCD_E3V3SEPlugin(
             self.send_M9000_cmd("R1" if event == "PrintPaused" else "R0")
         elif event == "PrintStarted":
             self.start_time = time.time()
+            self._browser.print_started(payload)
         elif event == "PrintDone":
             self._stop_pause_gate()
             elapsed = max(0, min(71582788, int((time.time() - self.start_time) / 60))) if self.start_time else 0
@@ -514,8 +530,15 @@ class LCD_E3V3SEPlugin(
         draw = self._draw
         legacy, caps = self._legacy, self._caps
         connection = self._connection_generation
+        browser = self._browser
+        if not browser.wait_for_print_start(
+                lambda: generation != self._render_generation or draw.cancelled
+                or connection != self._connection_generation):
+            return False
         file_path = self.file_path or file_name
         cached = self.load_metadata_from_json(file_name)
+        if cached is not None and cached.get("file_path") not in (None, file_path):
+            cached = None  # Another directory can have a file with the same basename.
         md = cached if cached is not None else self._recover_metadata(file_name, file_path)
         dirty = cached is None and bool(md)
         if generation != self._render_generation or self._purge.firmware_pause:
@@ -631,6 +654,7 @@ class LCD_E3V3SEPlugin(
             self._purge.sent(cmd)
 
     def gcode_received_handler(self, comm, line, *args, **kwargs):
+        self._browser.received(line)
         self._purge.received(line)
         self._caps.received(line)
         self._draw.received(line)
