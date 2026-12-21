@@ -28,4 +28,6 @@ assert.equal(values.get("#e3v3selcd-protocol-status"), "Disconnected");
 const template = fs.readFileSync("octoprint_LCD_E3V3SE/templates/settings.LCD_E3V3SE.jinja2", "utf8");
 assert.ok(template.includes("settings.plugins.LCD_E3V3SE.lcd_protocol"));
 assert.ok(template.includes('id="e3v3selcd-protocol-status"'));
+assert.ok(template.includes('id="e3v3selcd-enable-lcd-file-browser"'));
+assert.ok(template.includes("checked: settings.plugins.LCD_E3V3SE.enable_lcd_file_browser"));
 console.log("PASS protocol setting, authenticated API wrapper and live connection status");

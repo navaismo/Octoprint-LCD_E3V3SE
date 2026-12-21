@@ -90,6 +90,7 @@ class Browser:
         self.plugin = plugin
         self.connection = connection
         self.lock = threading.RLock()
+        self.condition = threading.Condition(self.lock)
         self.requests = Queue(maxsize=4)
         self.worker = None
         self.closed = False
@@ -99,11 +100,39 @@ class Browser:
         self.entries = []
         self.preview = None
         self.pending_start = None
+        self.start_acknowledged = False
         self.transport = None
         self.draw = DrawingClient(self.send)
 
     def send(self, command):
+        if self.closed:
+            raise RuntimeError("LCD browser is closed")
         self.plugin._send_drawing_command(command, self.connection)
+
+    def enabled(self):
+        return self.plugin._settings.get_boolean(["enable_lcd_file_browser"])
+
+    def wake(self):
+        with self.condition:
+            self.condition.notify_all()
+
+    def wait_for_print_start(self, cancelled, timeout=15):
+        """Queue the native card only after this browser's J acknowledgement.
+
+        OctoPrint dispatches PrintStarted asynchronously from beforePrintStarted.
+        The caller already owns a counted file-stream hold; plugin commands can
+        still drain. No serial-hook thread waits here.
+        """
+        until = time.monotonic() + timeout
+        with self.condition:
+            if not self.session:
+                return not cancelled()  # Ordinary host printing also works with the browser disabled.
+            while self.session and not self.closed and not cancelled():
+                remaining = until - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self.condition.wait(remaining)
+            return (not self.closed or self.start_acknowledged) and not cancelled()
 
     def reply(self, kind, request, *args):
         line = "M9000 B {}{:08X}".format(kind, request)
@@ -112,10 +141,16 @@ class Browser:
         self.send(line)
 
     def close(self):
-        with self.lock:
+        with self.condition:
+            if self.session and not self.closed:
+                try:
+                    self.reply("X", 0, self.session)
+                except RuntimeError:
+                    pass  # Reconnect already invalidated this connection's sender.
             self.closed = True
             self.session = 0
             self.pending_start = None
+            self.condition.notify_all()
         self.draw.cancel(disconnected=True)
 
     def received(self, line):
@@ -124,6 +159,10 @@ class Browser:
             return
         parsed = parse_request(line)
         if parsed is None:
+            return
+        if not self.enabled():
+            if not self.pending_start:
+                self.close()
             return
         with self.lock:
             if self.closed:
@@ -165,6 +204,10 @@ class Browser:
             pass  # The connection changed during the request.
 
     def handle(self, kind, request, session, *args):
+        if not self.enabled():
+            if not self.pending_start:
+                self.close()
+            return
         if kind == "Q":
             if session != 1:
                 return
@@ -176,6 +219,7 @@ class Browser:
             self.transport = self.current_transport()
             self.directory, self.entries = "", self.list_directory("")
             self.preview = None
+            self.start_acknowledged = False
             with self.lock:
                 if self.closed:
                     return
@@ -336,6 +380,7 @@ class Browser:
         job = manager.create_job(LOCAL, path) if modern else manager.path_on_disk(LOCAL, path)
         with self.plugin._connection_lock:
             if (self.closed or not session or session != self.session
+                    or not self.enabled()
                     or self.connection != self.plugin._connection_generation
                     or self.current_transport() is not self.transport):
                 raise BrowserError(4)
@@ -361,7 +406,7 @@ class Browser:
             raise BrowserError(4)
 
     def print_started(self, payload):
-        with self.lock:
+        with self.condition:
             if (self.closed or not self.session or self.current_transport() is not self.transport
                     or not self.plugin._printer.is_printing()):
                 return
@@ -374,10 +419,12 @@ class Browser:
             self.preview = None
             try:
                 self.reply("J", request, self.session)
+                self.start_acknowledged = True
             except RuntimeError:
-                pass
+                self.closed = True
             finally:
                 self.session = 0
+                self.condition.notify_all()
 
     def print_failed(self):
         with self.lock:

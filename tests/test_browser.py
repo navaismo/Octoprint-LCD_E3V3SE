@@ -52,6 +52,7 @@ class BrowserTests(unittest.TestCase):
             list_files=self.list_files, file_exists=self.file_exists, folder_exists=self.folder_exists,
             path_on_disk=self.path_on_disk, get_metadata=self.get_metadata)
         self.auto_thumbnail_ack = False
+        self.browser_enabled = True
         self.addCleanup(lambda: self.plugin._browser.close())
         self.session = 0
         self.request = 0
@@ -89,6 +90,11 @@ class BrowserTests(unittest.TestCase):
 
     def get(self, keys):
         return keys in (["enable_gcode_preview"], ["enable_thumbnail_fallback"], ["fit_thumbnail_to_area"])
+
+    def get_boolean(self, keys):
+        if keys == ["enable_lcd_file_browser"]:
+            return self.browser_enabled
+        return bool(self.get(keys))
 
     def list_files(self, location, *, path, recursive):
         self.assertEqual(location, "local")
@@ -149,6 +155,26 @@ class BrowserTests(unittest.TestCase):
                      "M9000 browser Z 00000001 00000001"):
             with self.subTest(line=line):
                 self.assertIsNone(parse_request(line))
+
+    def test_browser_is_opt_in_and_disabled_probe_is_ignored(self):
+        self.assertFalse(self.plugin.get_settings_defaults()["enable_lcd_file_browser"])
+        self.browser_enabled = False
+        self.assertEqual(self.send("Q")[1], [])
+        self.assertFalse(self.jobs)
+
+    def test_disable_rejects_existing_preview_and_enable_requires_new_session(self):
+        preview, _ = self.preview()
+        self.browser_enabled = False
+        self.send("S", preview)
+        self.assertTrue(self.plugin._browser.closed)
+        self.assertFalse(self.jobs)
+        self.browser_enabled = True
+        with patch("octoprint.plugin.SettingsPlugin.on_settings_save"):
+            self.plugin.on_settings_save({"enable_lcd_file_browser": True})
+        self.send("S", preview)
+        self.assertFalse(self.jobs)
+        self.preview()
+        self.assertTrue(self.plugin._browser.session)
 
     def test_pages_are_stable_across_uploads_and_support_parent(self):
         self.assertEqual(self.open(), 26)

@@ -162,12 +162,21 @@ class LCD_E3V3SEPlugin(
         # If your UI does not save, you will always see old stored values.
         return dict(
             enable_gcode_preview=True,       # Send and render G-code thumbnail
+            enable_lcd_file_browser=False,   # Opt-in C13 Pure/EVA native host browser
             enable_thumbnail_fallback=False, # Recover images without standard markers
             fit_thumbnail_to_area=True,     # Trim empty margins and fit the model
             lcd_protocol="auto",            # Auto, validated legacy v1 or CAPS v2
             progress_type="m73_progress",    # Progress based on M73
             enable_purge_filament=False      # Show purge popup on pause
         )
+
+    def on_settings_save(self, data):
+        super().on_settings_save(data)
+        if not self._settings.get_boolean(["enable_lcd_file_browser"]):
+            if not self._browser.pending_start:
+                self._browser.close()
+        elif self._browser.closed:
+            self._browser = Browser(self, self._connection_generation)
 
     def get_template_configs(self):
         # If you use the default settingsViewModel bindings:
@@ -454,6 +463,7 @@ class LCD_E3V3SEPlugin(
         with self._metadata_lock:
             self._render_generation += 1
             self._pending_render = None
+        self._browser.wake()
         self._draw.cancel(disconnected=not self._printer.is_operational())
         self._legacy.cancel(disconnected=not self._printer.is_operational())
         self._caps.wake()
@@ -520,6 +530,11 @@ class LCD_E3V3SEPlugin(
         draw = self._draw
         legacy, caps = self._legacy, self._caps
         connection = self._connection_generation
+        browser = self._browser
+        if not browser.wait_for_print_start(
+                lambda: generation != self._render_generation or draw.cancelled
+                or connection != self._connection_generation):
+            return False
         file_path = self.file_path or file_name
         cached = self.load_metadata_from_json(file_name)
         if cached is not None and cached.get("file_path") not in (None, file_path):
